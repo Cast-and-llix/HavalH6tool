@@ -1,0 +1,134 @@
+*Todas as informações neste documento são de caráter estritamente educativo. Não se recomenda a replicação em uma situação real e fora de um ambiente de teste.
+⚠️ Aviso Legal e Limitação de Responsabilidade
+
+ISENÇÃO DE GARANTIAS E LIMITAÇÃO DE RESPONSABILIDADE
+
+Este software é fornecido "como está", sem garantias de qualquer tipo, expressas ou implícitas, incluindo, mas não se limitando a, garantias de comercialização, adequação a um propósito específico e não violação.
+
+OS DESENVOLVEDORES E CONTRIBUINTES DESTE PROJETO NÃO SE RESPONSABILIZAM POR:
+
+    Quaisquer danos diretos, indiretos, incidentais, especiais, exemplares ou consequenciais
+    Perda de dados, lucros, uso, boa vontade ou outras perdas intangíveis
+    Danos resultantes do uso ou incapacidade de usar este software
+    Danos causados por bugs, falhas de segurança ou vulnerabilidades no software
+    Qualquer prejuízo financeiro, técnico ou de qualquer outra natureza
+    Danos a sistemas, hardware, software ou dados de terceiros
+
+USO POR SUA CONTA E RISCO
+
+O uso deste software é feito inteiramente por sua conta e risco. Você é responsável por:
+
+    Fazer backup de seus dados antes de usar o software
+    Testar o software em um ambiente seguro antes de uso em produção
+    Verificar a compatibilidade com seus sistemas e requisitos
+    Implementar medidas de segurança adequadas
+
+RECOMENDAÇÕES
+
+    Sempre faça backup de dados importantes antes de usar qualquer ferramenta
+    Teste o software em um ambiente de desenvolvimento antes de uso em produção
+    Mantenha seus sistemas e dependências atualizados
+    Reporte bugs e problemas através das issues do GitHub
+
+Ao usar este software, você concorda com estes termos e reconhece que os desenvolvedores não podem ser responsabilizados por quaisquer danos que possam ocorrer.*
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+1. Tudo o que você precisará é de um notebook novo ou velho não importa com Windows 10 ou 11, esta maneira não se aplica a dispositos mac/ios.
+2. Abra o Painel de controle e ative o Cliente telnet (Painel de Controle → Programas → Ativar/desativar recursos do Windows → marcar "Cliente Telnet") caso você não encontre, 
+OU
+você pode ativá-lo de outra maneira, Abra o PowerShell como administrador e digite: "dism /online /Enable-Feature /FeatureName:TelnetClient" (sem as aspas) dê enter e Feche o Powershell.
+3. Certifique-se que sua multimídia tem conexão de internet e Ative o HotSpot da multimídia do carro através de: Configurações→Hotspot→Ativar
+4. No notebook procure a conexão wifi do carro, insira a senha, após a conexão, abra o navegador e entre em um site leve (como www.google.com) para certificar-se que existe conexão com a internet.
+5. Abra novamente o Powershell como Administrador, rode "arp -a" para achar o IP do carro (algo tipo 192.168.33.xxx, excluindo o .255).
+6. Conecte-se ao ip da multimídia através de: "telnet 192.168.33.xxx"
+7. Agora entre no console da multimídia através de: "cd /data/local/tmp". (Note que há um espaço após o cd, é assim mesmo, se retirar o espaço ele não entra)
+8. Agora Cole o seguinte script:
+
+echo -e '#!/bin/sh
+
+ROLLBACK_ENABLED=true
+
+log() { echo "[$1] $(date +%H:%M:%S) $2"; }
+die() { log "ERR" "$1"; exit 1; }
+
+cleanup() {
+ status=$?
+ [ "$status" -eq 0 ] && return
+ [ "$ROLLBACK_ENABLED" = false ] && return
+ log "INFO" "Executando rollback..."
+ pkill -f fridaserver 2>/dev/null || true
+ rm -f shizuku.apk haval.apk 2>/dev/null || true
+ log "INFO" "Rollback concluido"
+}
+trap cleanup EXIT
+
+get_latest_release() {
+ repo=${1#https://github.com/}; repo=${repo%.git}
+ curl -fsS "https://api.github.com/repos/$repo/releases/latest" | grep browser_download_url | grep apk | cut -d\" -f4
+}
+
+download() {
+ [ -f "$2" ] && [ -s "$2" ] && { log "INFO" "Arquivo $2 ja existe"; return; }
+ [ -n "$1" ] || die "URL vazia para $3"
+ log "INFO" "Baixando $3..."
+ curl -fL --retry 3 --progress-bar -o "$2" "$1" || die "Falha no download de $2"
+ [ -f "$2" ] && [ -s "$2" ] || die "Arquivo $2 vazio/inexistente"
+}
+
+install_app() {
+ local apk="$1" name="$2"
+ [ ! -f "$apk" ] && die "$apk nao encontrado"
+ log "INFO" "Instalando $name..."
+ pm install -r "$apk" || die "Falha na instalacao de $name"
+}
+
+main() {
+ log "INFO" "Iniciando instalacao compacta..."
+ cd /data/local/tmp || die "Falha ao acessar /data/local/tmp"
+
+ rm -f fridaserver fridainject system_server.js
+
+ log "INFO" "Fase 1: Downloads"
+ download "https://raw.githubusercontent.com/bobaoapae/haval-app-tool-multimidia/a7533456bc0f0a4ee751e8bf66c092d59f5fd0e1/app/src/main/res/raw/fridaserver" "fridaserver" "fridaserver"
+ download "https://raw.githubusercontent.com/bobaoapae/haval-app-tool-multimidia/a7533456bc0f0a4ee751e8bf66c092d59f5fd0e1/app/src/main/res/raw/fridainject" "fridainject" "fridainject"
+ download "https://raw.githubusercontent.com/bobaoapae/haval-app-tool-multimidia/a7533456bc0f0a4ee751e8bf66c092d59f5fd0e1/app/src/main/res/raw/system_server.js" "system_server.js" "system_server.js"
+ download "$(get_latest_release "https://github.com/RikkaApps/Shizuku")" "shizuku.apk" "Shizuku APK"
+ download "$(get_latest_release "https://github.com/bobaoapae/haval-app-tool-multimidia")" "haval.apk" "Haval APK"
+
+ log "INFO" "Fase 2: Permissoes"
+ chmod +x fridaserver fridainject || die "Falha nas permissoes"
+
+ log "INFO" "Fase 3: Servicos"
+ if ! pgrep fridaserver >/dev/null; then
+ [ -x "./fridaserver" ] || die "fridaserver nao executavel"
+ setsid ./fridaserver >/dev/null 2>&1 < /dev/null &
+ sleep 2
+ pgrep fridaserver >/dev/null || die "fridaserver nao iniciou"
+ fi
+
+ [ -f "system_server.js" ] || die "system_server.js nao encontrado"
+ SYSTEM_PID=$(pidof system_server) || die "system_server nao encontrado"
+ ./fridainject -p "$SYSTEM_PID" -s system_server.js &
+ sleep 1
+ log "INFO" "Injecao iniciada"
+
+ log "INFO" "Fase 4: Aplicativos"
+ install_app "shizuku.apk" "Shizuku"
+ install_app "haval.apk" "Haval App"
+
+ rm -f shizuku.apk haval.apk
+ ROLLBACK_ENABLED=false
+
+ echo "Instalacao concluida!"
+}
+
+main "$@"
+' > /data/local/tmp/install.sh
+
+9. Agora rode: "sh /data/local/tmp/install.sh" (note que há um espaço após sh, é assim mesmo se não ele não executa).
+10. Os arquivos irão começar a ser baixados e instalados na multimídia, aguarde até a mensagem ser exibida: Instalacao concluida!
+11. Feche o Powershell
+12. Os arquivos já estarão instalados na sua multimídia, clique em configurações e arraste a tela para o lado.
+13. Clique sobre o Haval impulse, irá abrir uma mensagem: Shizuku quer ter acesso... aperte em permita sempre e pronto instalação concluída.
+14. Acesse o Haval impulse e configure-o de acordo com seu gosto e preferência.
